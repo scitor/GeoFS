@@ -1,3 +1,4 @@
+
 'use strict';
 
 /**
@@ -9,9 +10,6 @@ function FlightplanPage (mainWindow) {
     this.jobMngr = mainWindow.mod;
 }
 
-/**
- * @param {HTMLElement} dom
- */
 FlightplanPage.prototype.populate = function(dom) {
     this.buttonsDom = {
         resetFlight: dom.querySelector('#flight-reset'),
@@ -40,17 +38,18 @@ FlightplanPage.prototype.populate = function(dom) {
         duration: dom.querySelector('#flight-duration'),
         durationLabel: dom.querySelector('#flight-duration').previousSibling,
     };
+
     this.flightStatusDom = dom.querySelector('.flight-status');
     this.airlineInfoDom = dom.querySelector('.airline-info');
     this.destInfoDom = dom.querySelector('.destination-info');
     this.destInfoDom.onclick = () => this.windyPopup();
 
     Object.keys(this.inputsDom).forEach(k => {
-        const dom = this.inputsDom[k];
-        dom.onchange = () => this.handleInputChange(k);
-        dom.setAttribute('autocomplete','off');
-        dom.setAttribute('aria-autocomplete','off');
-        dom.setAttribute('list','autocompleteOff');
+        const inputDom = this.inputsDom[k];
+        inputDom.onchange = () => this.handleInputChange(k);
+        inputDom.setAttribute('autocomplete','off');
+        inputDom.setAttribute('aria-autocomplete','off');
+        inputDom.setAttribute('list','autocompleteOff');
     });
 
     this.buttonsDom.resetFlight.onclick = () => this.resetFlight();
@@ -140,6 +139,7 @@ FlightplanPage.prototype.handleButtonVisibility = function(status) {
 };
 
 const _endPhase = keyMap([STATUS.ARRIVAL,STATUS.DIVERTED,STATUS.ABORTED,STATUS.CRASHED]);
+
 FlightplanPage.prototype.handleActiveButtons = function() {
     const HINTS = {
         ready: 'Ready to depart!',
@@ -154,11 +154,26 @@ FlightplanPage.prototype.handleActiveButtons = function() {
         planPhase: 'Start planning flight first',
         completePhase: 'Complete flight phase first'
     };
+
     const flightHandler = this.jobMngr.flight;
     const preventStartFlight = [];
     const preventFinishFlight = [];
 
     const status = flightHandler.getStatus();
+    const plane = geofs.aircraft.instance;
+
+    // Ground detection: undefined is not treated as airborne.
+    const isAirborne =
+        plane.groundContact === false &&
+        plane.waterContact !== true;
+
+    // GeoFS animation value is the reliable parking-brake fallback.
+    const animationBrake = Number(geofs.animation?.values?.parkingBrake);
+
+    const parkingBrakeSet =
+        plane.brakesOn === true ||
+        (Number.isFinite(animationBrake) && animationBrake >= 0.5);
+
     if (status == STATUS.PLANING) {
         if (!flightHandler.hasOrigin()) {
             preventStartFlight.push(HINTS.noDept);
@@ -171,22 +186,22 @@ FlightplanPage.prototype.handleActiveButtons = function() {
     if (!flightHandler.hasDestination()) {
         preventStartFlight.push(HINTS.noDest);
         preventFinishFlight.push(HINTS.noDest);
-    } else if (flightHandler.hasDestination() && (flightHandler.getDestination() != this.jobMngr.airport.icao)) {
+    } else if (flightHandler.getDestination() != this.jobMngr.airport.icao) {
         if (!_endPhase[status])
             preventFinishFlight.push(HINTS.notAtDest);
     }
 
-    if (!geofs.aircraft.instance.groundContact) {
+    if (isAirborne) {
         preventStartFlight.push(HINTS.airborne);
         preventFinishFlight.push(HINTS.airborne);
     }
 
-    if (geofs.aircraft.instance.groundSpeed > 1) {
+    if (plane.groundSpeed > 1) {
         preventStartFlight.push(HINTS.moving);
         preventFinishFlight.push(HINTS.moving);
     }
 
-    if (!geofs.aircraft.instance.brakesOn) {
+    if (!parkingBrakeSet) {
         preventStartFlight.push(HINTS.parkingBrake);
         preventFinishFlight.push(HINTS.parkingBrake);
     }
@@ -194,6 +209,7 @@ FlightplanPage.prototype.handleActiveButtons = function() {
     if (status != STATUS.PLANING) {
         preventStartFlight.push(HINTS.planPhase);
     }
+
     if (!_endPhase[status]) {
         preventFinishFlight.push(HINTS.completePhase);
     }
@@ -201,17 +217,20 @@ FlightplanPage.prototype.handleActiveButtons = function() {
     if (status == STATUS.PLANING) {
         this.flightStatusDom.innerHTML = preventStartFlight[0] || '';
     }
+
     this.buttonsDom.startFlight.title = preventStartFlight.join('\n') || HINTS.ready;
     this.buttonsDom.startFlight.disabled = preventStartFlight.length > 0;
 
     if (status == STATUS.ARRIVAL) {
         this.flightStatusDom.innerHTML = preventFinishFlight[0] || STATUS.ARRIVAL.toUpperCase();
     }
+
     this.buttonsDom.finishFlight.title = preventFinishFlight.join('\n') || HINTS.finished;
     this.buttonsDom.finishFlight.disabled = preventFinishFlight.length > 0;
 };
 
 const _inputKeys = ['flightno', 'tailno', 'orgn', 'dest', 'depttime', 'arrvtime'];
+
 FlightplanPage.prototype.updateForm = function() {
     const flight = this.jobMngr.flight.getCurrent();
     if (!flight) {
@@ -220,20 +239,26 @@ FlightplanPage.prototype.updateForm = function() {
         this.destInfoDom.innerHTML = '';
         return this.buttonMask(1,0,1,0);
     }
+
     this.handleButtonVisibility(flight.status);
+
     _inputKeys.forEach(k => {
         this.inputsDom[k].value = flight[k] || '';
     });
+
     flight.airline = '';
+
     if (flight.flightno && flight.flightno.length) {
         let aInfo = this.jobMngr.aHandler.getIATAInfo(flight.flightno.substr(0,2));
         if (!aInfo)
             aInfo = this.jobMngr.aHandler.getIATAInfo(flight.flightno[0]);
+
         if (aInfo) {
             flight.airline = aInfo.icao;
             this.updateAirlineInfo(flight.airline);
         }
     }
+
     if (!flight.airline)
         this.airlineInfoDom.innerHTML = '';
 
@@ -267,18 +292,23 @@ FlightplanPage.prototype.updateDestinationInfo = function(icao) {
     const aInfo = this.jobMngr.aHandler.getAirportInfo(icao);
     let aName = this.jobMngr.aHandler.getAirportName(icao);
     let locinfo = '';
+
     if (aInfo) {
         aName = aName || aInfo.name;
+
         if (aInfo.country) {
             aName = createTag('a',{class:'flag '+aInfo.country.toLowerCase(),title:aInfo.country}).outerHTML + aName;
         }
+
         if (aInfo.iata) locinfo+= ' ('+aInfo.iata+')';
         if (aInfo.city) locinfo+= ', '+aInfo.city;
+
         this.jobMngr.aHandler.fetchAirportWeather(icao, json => {
             if (json && json.METAR) {
                 let metar = '';
                 if (json.altimHg) metar += ' inHg:'+json.altimHg;
                 if (json.fltCat) metar += ' ('+json.fltCat+')';
+
                 const weather = Object.keys(json).map(k => k+':'+json[k]).join('\n');
                 locinfo += createTag('a',{title:weather},metar).outerHTML;
 
@@ -287,14 +317,17 @@ FlightplanPage.prototype.updateDestinationInfo = function(icao) {
             }
         });
     }
+
     this.destInfoDom.innerHTML = aName.replace(' International ', ' Intl. ').replace(/ Airport$/, '');
     this.destInfoDom.innerHTML += createTag('small',{},locinfo).outerHTML;
 };
 
 const _displayKeys = ['depttimeActual','arrvtimeActual', 'speedAvg', 'traveled', 'delay', 'duration'];
+
 FlightplanPage.prototype.refreshDisplays = function() {
     const flight = this.jobMngr.flight.getCurrent();
     const dDom = this.displaysDom;
+
     if (!flight || flight.status == STATUS.PLANING) {
         _displayKeys.forEach(k => {
             dDom[k].value = '';
@@ -304,6 +337,7 @@ FlightplanPage.prototype.refreshDisplays = function() {
         dDom.durationLabel.nodeValue = 'Duration';
         return;
     }
+
     if (flight.finished)
         this.flightStatusDom.innerHTML = flight.finished.toLocaleUpperCase();
     else if (flight.status != STATUS.ARRIVAL)
@@ -313,6 +347,7 @@ FlightplanPage.prototype.refreshDisplays = function() {
         return;
 
     dDom.traveled.value = Math.round(convert.kmToNm(flight.traveled/1000)) || '';
+
     if (flight.delay) {
         const delay = Math.abs(flight.delay);
         dDom.delay.value = [zeroPad(Math.floor(delay/3600)), zeroPad(Math.round(delay/60)%60)].join(':');
@@ -322,6 +357,7 @@ FlightplanPage.prototype.refreshDisplays = function() {
     const duration = (flight.airborneTime||0) + (flight.groundTime||0);
     dDom.duration.value = [zeroPad(Math.floor(duration/3600)), zeroPad(Math.floor(duration/60)%60)].join(':');
     dDom.durationLabel.nodeValue = flight.times.end || !flight.times.takeoff ? 'Duration' : 'Duration (air)';
+
     const avgSpeed = flight.traveled > 1e3 && (flight.airborneTime||0)>60 ? flight.traveled / flight.airborneTime : 0;
     dDom.speedAvg.value = Math.round(convert.mpsToKts(avgSpeed)) || '';
 
@@ -329,6 +365,7 @@ FlightplanPage.prototype.refreshDisplays = function() {
         const startTime = new Date(flight.times.start*1000);
         dDom.depttimeActual.value = humanTime(startTime);
     }
+
     if (flight.times.end) {
         const endTime = new Date(flight.times.end*1000);
         dDom.arrvtimeActual.value = humanTime(endTime);
@@ -338,11 +375,13 @@ FlightplanPage.prototype.refreshDisplays = function() {
         const estTime = Math.max(0,Math.round((flight.dist-flight.traveled)/this.jobMngr.flight.getAvgAirspeed()));
         const taxiTime = flight.times.takeoff && flight.times.start ? flight.times.takeoff - flight.times.start : 0;
         const estDate = new Date((now() + estTime + taxiTime)*1000);
+
         if (estDate) {
             dDom.arrvtimeActual.value = (new Date()).getDay()!=estDate.getDay() ? '+' : '' ;
             dDom.arrvtimeActual.value += [zeroPad(estDate.getHours()),zeroPad(estDate.getMinutes())].join(':');
         } else
             dDom.arrvtimeActual.value = '';
+
         dDom.arrvtimeActualLabel.nodeValue = 'Estimated Arr';
     }
 };
