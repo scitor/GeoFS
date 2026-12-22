@@ -1,3 +1,4 @@
+
 'use strict';
 
 /**
@@ -39,9 +40,6 @@ MainWindow.prototype.init = function() {
     });
 };
 
-/**
- * @param {string} tpl
- */
 MainWindow.prototype.populate = function(tpl) {
     this.jobsWindowDom.innerHTML = tpl;
     this.headerDom = {
@@ -122,9 +120,7 @@ MainWindow.prototype.windyPopup = function() {
 };
 
 let _windowFirstTime = true;
-/**
- * @param {Event} e
- */
+
 MainWindow.prototype.toggleWindow = function(e) {
     if (e.target != this.padLabelDom) return;
     if (this.padLabelDom.classList.contains('blue-pad')) {
@@ -147,12 +143,8 @@ MainWindow.prototype.toggleWindow = function(e) {
     }
 };
 
-/**
- * @param {PointerEvent} e
- */
 MainWindow.prototype.handleMainMenu = function(e) {
     if (!(e.target instanceof HTMLElement)) return;
-    /** @type {HTMLElement} */
     const buttonDom = e.target;
     const menuId = buttonDom.dataset.id;
     this.contentDom.querySelectorAll(':scope > div').forEach(div => {
@@ -170,7 +162,6 @@ MainWindow.prototype.handleMainMenu = function(e) {
         case 'jobs': this.jobsPage.reloadList(); break;
         case 'flight': this.flightPage.updateForm(); break;
         case 'career': this.careerPage.reloadList(); break;
-        // @todo case 'config': this.loadConfigList(); break;
     }
 };
 
@@ -191,13 +182,22 @@ MainWindow.prototype.reloadJobsList = function() {
 
 MainWindow.prototype.updateHeader = function() {
     const dom = this.headerDom;
-    if (!geofs.aircraft.instance.groundContact && !geofs.aircraft.instance.waterContact) {
+    const plane = geofs.aircraft.instance;
+
+    // Only report airborne when GeoFS explicitly reports no ground contact.
+    const isAirborne =
+        plane.groundContact === false &&
+        plane.waterContact !== true;
+
+    if (isAirborne) {
         dom.title.innerHTML = 'AIRBORNE';
         dom.locinfo.innerHTML = 'ALT SPEED HDG ETE';
         dom.coords.innerHTML = '';
         dom.metar.innerHTML = '';
+        this.last.icao = '';
         return;
     }
+
     const icao = this.mod.airport.icao;
     if (icao === this.last.icao)
         return;
