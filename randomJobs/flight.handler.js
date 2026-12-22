@@ -1,3 +1,4 @@
+
 'use strict';
 
 /**
@@ -29,23 +30,15 @@ function FlightHandler (mod) {
     this.resetTracker();
 }
 
-/**
- * @returns {string}
- */
 FlightHandler.prototype.getStatus = function() {
     return this.store.get('currentFlight')?.status;
 };
-/**
- * @returns {JobObj}
- */
+
 FlightHandler.prototype.getCurrent = function() {
     return this.store.get('currentFlight');
 };
-/**
- * @param {JobObj} info
- */
+
 FlightHandler.prototype.setCurrent = function(info) {
-    const id = (icao) => this.aHandler.getIcaoId(icao);
     if (!info.id)
         info.id = Date.now();
 
@@ -82,7 +75,6 @@ FlightHandler.prototype.getDestination = function() {
     const flight = this.getCurrent();
     return flight && flight.dest;
 };
-
 
 FlightHandler.prototype.startFlight = function() {
     const flight = this.getCurrent();
@@ -126,12 +118,6 @@ FlightHandler.prototype.restoreState = function() {
     this.archive.onGet('tapes', 0, (res) => {
         if (res) this.flightTape = res.tape;
     });
-    /*this.archive.onGet('routes', 0, (res) => {
-        if (!res) return;
-        geofs.api.map.clearPath();
-        geofs.api.map.setPathPoints(res.route);
-        geofs.api.map.stopCreatePath();
-    });*/
 };
 
 FlightHandler.prototype.resetTracker = function() {
@@ -161,6 +147,7 @@ FlightHandler.prototype.stopTracking = function() {
     }
     this.sync();
 };
+
 FlightHandler.prototype.startTracking = function() {
     const flight = this.getCurrent();
     if (!flight)
@@ -194,11 +181,6 @@ FlightHandler.prototype.archiveFlight = function() {
     this.archive.del('tapes', 0);
     this.archive.set('flights', flight);
     this.archive.set('tapes', {id:flight.id,tape:this.flightTape});
-    /*if (geofs.api.map.flightPath) {
-        this.archive.set('routes', {id:flight.id,
-            route:geofs.api.map.flightPath._latlngs.map((p,i) => [p.lat,p.lng])
-        });
-    }*/
 };
 
 FlightHandler.prototype.tapeRecord = function() {
@@ -215,17 +197,23 @@ FlightHandler.prototype.tapeRecord = function() {
 };
 
 const _trackStatus = keyMap([STATUS.ONGROUND, STATUS.DEPARTURE, STATUS.AIRBORNE, STATUS.ARRIVAL, STATUS.ABORTED, STATUS.DIVERTED]);
+
 FlightHandler.prototype.update = function() {
     const flight = this.getCurrent();
     if (!flight || !_trackStatus[flight.status])
         return;
 
     const tracker = this.tracker;
-    const dt = 1;//Math.min(2, now(true) - tracker.time);
+    const dt = 1;
     tracker.time = now(true);
     const times = flight.times;
     const plane = geofs.aircraft.instance;
-    let airborne = !plane.groundContact && !plane.waterContact;
+
+    // Do not interpret undefined groundContact as airborne.
+    const airborne =
+        plane.groundContact === false &&
+        plane.waterContact !== true;
+
     if (airborne) {
         flight.airborneTime = (flight.airborneTime||0)+dt;
         tracker.airborneTime += dt;
@@ -239,14 +227,11 @@ FlightHandler.prototype.update = function() {
         tracker.airspeed = 0;
         flight.taxiDist = (flight.taxiDist||0) + (plane.groundSpeed*dt);
     }
+
     if (this.flightTape.length % 120 == 0) {
         this.archive.set('tapes', {id:0,tape:this.flightTape});
-        /*if (geofs.api.map.flightPath) {
-            this.archive.set('routes', {id:0,
-                route:geofs.api.map.flightPath._latlngs.map((p,i) => [p.lat,p.lng])
-            });
-        }*/
     }
+
     this.tapeRecord();
     setTimeout(()=>this.tapeRecord(),500);
 
@@ -279,6 +264,7 @@ FlightHandler.prototype.update = function() {
             } else {
                 flight.status = STATUS.ONGROUND;
             }
+
             if (plane.crashed) {
                 flight.status = STATUS.CRASHED;
                 flight.crashed = true;
